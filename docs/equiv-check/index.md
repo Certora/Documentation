@@ -202,6 +202,22 @@ Concord also has its own settings. Pass them with {ref}`--prover_args`:
   length that is a multiple of 32. This assumption is unsound. See
   {ref}`equivcheck-solc-vs-solar`.
 
+`-dynamicBufferShapes true`
+: If a counterexample shows two buffers that differ, Concord also tries to
+  prove the buffers equal from the order of the writes and copies that build
+  them. This covers copies whose length is not a constant. See
+  {ref}`equivcheck-solc-vs-solar`.
+
+`-equivalenceNormalizeIdioms true`
+: Rewrites two forms of computation into one form in both methods before the
+  comparison. See {ref}`equivcheck-solc-vs-solar`.
+
+`-equivalenceStorageBySlot true`
+: Compares the final storage with one query for each slot that the methods
+  write at a constant position, and one query for every other index. Without
+  this option, Concord compares all of the storage in one query and splits it
+  only if that query times out.
+
 (equivcheck-results)=
 ## Reading the results
 
@@ -219,6 +235,10 @@ Concord checks calls, events and the result in separate steps, and it refines
 false counterexamples. Because of this, it can print several intermediate
 `Verified` and `Violated` lines for the same rule while it runs. Only the final
 results table counts.
+
+If you compare source files, Concord can also report a rule named
+`Typed arguments of <contract>.<method>`. See
+{ref}`equivcheck-solc-vs-solar-sources`.
 
 For a violation, Concord explains the difference. The explanation shows the
 input (the sender, the call value and the method arguments), the events before
@@ -303,6 +323,90 @@ of the contract. Turn on the options that the comparison needs:
   If a method is equivalent only with this option, read the result as
   "equivalent for word-aligned lengths".
 
+`-equivalenceNormalizeIdioms true`
+: solar reads a packed storage field with two shifts, `(w << k) >> m`, and
+  `solc` with a shift and a mask. solar computes a select on words without a
+  branch, as `b + (a - b) * c`, where `c` is the condition as 1 or 0, and `solc`
+  branches. Before the solver can match the terms that use these values, it
+  must prove that the two forms are equal, and the run can time out. With this
+  option, Concord rewrites the solar forms into the `solc` forms in both
+  methods. Each rewrite gives the same value as the form it replaces, so the
+  option hides no difference.
+
+`-dynamicBufferShapes true`
+: The two compilers can build the same buffer in a different order. For
+  example, `solc` writes the zero padding after a copy of `msg.data`, and solar
+  writes it before the copy. With this option, Concord proves that such buffers
+  are equal from the writes and copies that build them. The option adds no
+  assumption.
+
+(equivcheck-solc-vs-solar-sources)=
+### Compare the sources to share internal functions
+
+Bytecode files have no internal functions, so Concord compares every method
+with the code of its internal functions inline, and a large method can time
+out. If you give Concord the source files, it finds the internal functions of
+both builds. It proves each pure internal function equal once, and then
+replaces it with one function in both methods.
+
+To compare the sources:
+
+1. Copy the source file, and rename the contract in the copy. The two contracts
+   must have different names.
+2. In {ref}`--compiler_map`, give the original file `solc` and the copy solar.
+3. Add `-returnAddressAboveInternalArgs true` and
+   `-detectInternalFunctionsByFrame true` to the Prover arguments.
+
+```json
+{
+    "files": [
+        "Counter.sol:Counter",
+        "CounterSolar.sol:CounterSolar"
+    ],
+    "compiler_map": {
+        "Counter.sol": "solc8.30",
+        "CounterSolar.sol": "solar"
+    },
+    "check_method": "increment(uint256)",
+    "prover_args": [
+        "-assumeCalldataBound true",
+        "-ignoreRevertData true",
+        "-returnAddressAboveInternalArgs true",
+        "-detectInternalFunctionsByFrame true"
+    ]
+}
+```
+
+`-returnAddressAboveInternalArgs true`
+: Reads the internal functions of the contract that solar built with the
+  calling convention of solar. solar pushes the arguments in reverse order and
+  then the return address. The contract that `solc` built keeps the `solc`
+  convention.
+
+`-detectInternalFunctionsByFrame true`
+: Finds the internal functions of the solar build from the push of each return
+  address and the jumps that return to it. solar compiles `return f(x)` as a
+  jump into `f` that keeps the return address of the caller, and it puts the
+  body of a function that has one call site into the block of the caller. The
+  source map of the build cannot show these, so the usual detection misses
+  such functions.
+
+If the optimizer is on, `certora-cli` replaces the optimizer pipeline of solar
+with one that leaves out the passes that inline calls. Concord cannot find a
+function that solar inlined. This pipeline matches one solar revision only. For
+any other solar build with the optimizer on, the build stops with an error that
+names that revision. If you set `strict_solc_optimizer`, the pipeline of
+solar stays as it is, and the Prover refuses
+`-detectInternalFunctionsByFrame`.
+
+`solc` cleans a narrow argument, for example a `uint8`, in the called function,
+and solar leaves this to the caller. So Concord compares the two bodies of an
+internal function only on arguments in the range of their types. It then
+proves, in a separate query, that every call that it replaced passes such
+arguments. That query is the rule `Typed arguments of <contract>.<method>`. If
+it is violated, a call passes a value out of range, for example a full word
+from assembly, and the method fails the comparison.
+
 (equivcheck-solc-vs-solar-differences)=
 ### Expected differences between the builds
 
@@ -333,6 +437,8 @@ solar 0.2.0
   storage layout.
 - Concord does not run a constructor. It compares the deployed code of the two
   contracts.
+- In a solar build, a public function that only external calls reach has no
+  internal function. Concord compares its code inline.
 - With bytecode inputs, counterexamples have no source mapping, and Concord
   cannot use the source to simplify the problem. Large methods can be slower to
   check than the same methods given as source.
