@@ -352,16 +352,14 @@ To compare the sources:
 
 1. Install solar 0.3.1 from the
    [releases of solar](https://github.com/paradigmxyz/solar/releases).
-2. Make sure that `solar --version` prints a first line that starts with
-   `solar`. `certora-cli` recognizes solar by this line.
-3. Copy the source file, and rename the contract in the copy. The two contracts
+2. Copy the source file, and rename the contract in the copy. The two contracts
    must have different names.
-4. In {ref}`--compiler_map`, give the original file `solc` and the copy solar.
+3. In {ref}`--compiler_map`, give the original file `solc` and the copy solar.
    The value is the name of an executable on your `PATH`, or the path of the
    solar executable.
-5. Add `-returnAddressAboveInternalArgs true` and
+4. Add `-returnAddressAboveInternalArgs true` and
    `-detectInternalFunctionsByFrame true` to the Prover arguments.
-6. Set {ref}`--solc_evm_version`, because each compiler has its own default
+5. Set {ref}`--solc_evm_version`, because each compiler has its own default
    EVM version.
 
 ```json
