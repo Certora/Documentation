@@ -352,7 +352,6 @@ To compare the sources:
 
 1. Install solar 0.3.1 from the
    [releases of solar](https://github.com/paradigmxyz/solar/releases).
-   `certora-cli` runs solar on your machine, so the cloud does not need it.
 2. Make sure that `solar --version` prints a first line that starts with
    `solar`. `certora-cli` recognizes solar by this line.
 3. Copy the source file, and rename the contract in the copy. The two contracts
