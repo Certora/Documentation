@@ -62,7 +62,7 @@ certoraConcord Default.conf
 ## What Concord compares
 
 Concord runs the method of contract A and the method of contract B on the same
-starting state, and then compares what each run did.
+starting state. It then compares what each run did.
 
 ### Starting state
 
@@ -203,8 +203,8 @@ Concord also has its own settings. Pass them with {ref}`--prover_args`:
   {ref}`equivcheck-solc-vs-solar`.
 
 `-dynamicBufferShapes true`
-: If a counterexample shows two buffers that differ, Concord also tries to
-  prove the buffers equal from the order of the writes and copies that build
+: A counterexample can show two buffers that differ. With this option, Concord
+  also tries to prove the buffers equal from the writes and copies that build
   them. This covers copies whose length is not a constant. See
   {ref}`equivcheck-solc-vs-solar`.
 
@@ -215,8 +215,8 @@ Concord also has its own settings. Pass them with {ref}`--prover_args`:
 `-equivalenceStorageBySlot true`
 : Compares the final storage with one query for each slot that the methods
   write at a constant position, and one query for every other index. Without
-  this option, Concord compares all of the storage in one query and splits it
-  only if that query times out.
+  this option, Concord compares all of the storage in one query. If that query
+  times out, Concord splits it.
 
 (equivcheck-results)=
 ## Reading the results
@@ -306,9 +306,8 @@ of the contract. Turn on the options that the comparison needs:
 
 `-ignoreRevertData true`
 : `solc` can send several `require` failures with messages of different lengths
-  to one shared revert. Concord cannot prove that two revert buffers are equal
-  if one revert site has more than one buffer layout. So without this option,
-  Concord can report a difference for two reverts with the same bytes. With the
+  to one shared revert. For such a revert, Concord can report a difference
+  between two reverts with the same bytes. With the
   option, Concord does not compare the data of reverts, so it misses differences
   in error messages, custom errors and `Panic` codes. If revert data matters to
   you, run the method again without the option.
@@ -327,8 +326,8 @@ of the contract. Turn on the options that the comparison needs:
 : solar reads a packed storage field with two shifts, `(w << k) >> m`, and
   `solc` with a shift and a mask. solar computes a select on words without a
   branch, as `b + (a - b) * c`, where `c` is the condition as 1 or 0, and `solc`
-  branches. Before the solver can match the terms that use these values, it
-  must prove that the two forms are equal, and the run can time out. With this
+  branches. The solver must prove that the two forms are equal before it can match the
+  terms that use these values. The run can then time out. With this
   option, Concord rewrites the solar forms into the `solc` forms in both
   methods. Each rewrite gives the same value as the form it replaces, so the
   option hides no difference.
@@ -343,7 +342,7 @@ of the contract. Turn on the options that the comparison needs:
 (equivcheck-solc-vs-solar-sources)=
 ### Compare the sources to share internal functions
 
-Bytecode files have no internal functions, so Concord compares every method
+Bytecode files have no internal functions. So Concord compares every method
 with the code of its internal functions inline, and a large method can time
 out. If you give Concord the source files, it finds the internal functions of
 both builds. It proves each pure internal function equal once, and then
@@ -351,11 +350,20 @@ replaces it with one function in both methods.
 
 To compare the sources:
 
-1. Copy the source file, and rename the contract in the copy. The two contracts
+1. Install solar 0.3.1 from the
+   [releases of solar](https://github.com/paradigmxyz/solar/releases).
+   `certora-cli` runs solar on your machine, so the cloud does not need it.
+2. Make sure that `solar --version` prints a first line that starts with
+   `solar`. `certora-cli` recognizes solar by this line.
+3. Copy the source file, and rename the contract in the copy. The two contracts
    must have different names.
-2. In {ref}`--compiler_map`, give the original file `solc` and the copy solar.
-3. Add `-returnAddressAboveInternalArgs true` and
+4. In {ref}`--compiler_map`, give the original file `solc` and the copy solar.
+   The value is the name of an executable on your `PATH`, or the path of the
+   solar executable.
+5. Add `-returnAddressAboveInternalArgs true` and
    `-detectInternalFunctionsByFrame true` to the Prover arguments.
+6. Set {ref}`--solc_evm_version`, because each compiler has its own default
+   EVM version.
 
 ```json
 {
@@ -367,6 +375,7 @@ To compare the sources:
         "Counter.sol": "solc8.30",
         "CounterSolar.sol": "solar"
     },
+    "solc_evm_version": "cancun",
     "check_method": "increment(uint256)",
     "prover_args": [
         "-assumeCalldataBound true",
@@ -386,16 +395,28 @@ To compare the sources:
 `-detectInternalFunctionsByFrame true`
 : Finds the internal functions of the solar build from the push of each return
   address and the jumps that return to it. solar compiles `return f(x)` as a
-  jump into `f` that keeps the return address of the caller, and it puts the
+  jump into `f` that keeps the return address of the caller. It also puts the
   body of a function that has one call site into the block of the caller. The
   source map of the build cannot show these, so the usual detection misses
   such functions.
 
 If the optimizer is on, `certora-cli` replaces the optimizer pipeline of solar
 with one that leaves out the passes that inline calls. Concord cannot find a
-function that solar inlined. This pipeline matches one solar revision only. For
+function that solar inlined. This pipeline matches the solar release 0.3.1. For
 any other solar build with the optimizer on, the build stops with an error that
-names that revision. If you set `strict_solc_optimizer`, the pipeline of
+names the revisions that it accepts.
+
+solar has no via-IR mode. If you set {ref}`--solc_via_ir`, the build of the
+solar file stops with an error. To compile only the `solc` file with via-IR,
+use `solc_via_ir_map` and give the solar file the value `false`:
+
+```json
+"solc_via_ir_map": {
+    "Counter.sol": true,
+    "CounterSolar.sol": false
+}
+```
+ If you set `strict_solc_optimizer`, the pipeline of
 solar stays as it is, and the Prover refuses
 `-detectInternalFunctionsByFrame`.
 
@@ -406,6 +427,69 @@ proves, in a separate query, that every call that it replaced passes such
 arguments. That query is the rule `Typed arguments of <contract>.<method>`. If
 it is violated, a call passes a value out of range, for example a full word
 from assembly, and the method fails the comparison.
+
+(equivcheck-solc-vs-solar-all-methods)=
+### Check every method of a contract
+
+Concord checks one method per run. To check a contract, start one run for each
+of its external methods.
+
+1. List the methods. `solc --hashes` prints the signature of every external
+   method under `Function signatures`. The list includes the getters of public
+   state variables.
+
+   ```bash
+   solc --hashes Counter.sol
+   ```
+
+   ```text
+   ======= Counter.sol:Counter =======
+   Function signatures:
+   06661abd: count()
+   7cf5dab0: increment(uint256)
+   ```
+
+2. Put the signatures in a file, one signature per line, for example
+   `methods.txt`.
+3. Write one conf for the contract without `check_method`, for example
+   `Counter.conf`. Use the conf from
+   {ref}`equivcheck-solc-vs-solar-sources`.
+4. Start the run of one method, and wait until it ends.
+
+   ```bash
+   certoraConcord Counter.conf --check_method "count()" --msg "count()"
+   ```
+
+5. Start the runs of the other methods, one after the other. The option
+   `--wait_for_results none` returns as soon as the cloud accepts the run.
+
+   ```bash
+   while read -r method; do
+     certoraConcord Counter.conf --check_method "$method" --msg "$method" \
+       --wait_for_results none
+   done < methods.txt
+   ```
+
+The first run proves the pure internal functions of the contract equal, for
+all of the methods. The cloud keeps these proofs. The later runs use the same
+files, so they read the proofs and do not prove the functions again. This is
+the reason for step 4. Without it, every run does this work.
+
+Each run gives one result:
+
+- If the rule is verified, the two builds of the method are equivalent.
+- If the rule is violated, read the explanation of the difference. Then look
+  for the cause in {ref}`equivcheck-solc-vs-solar-differences` and in the
+  options above. For example, a method that returns a string from storage
+  needs `-assumeWordAlignedBuffers true`.
+- If the run times out, Concord did not finish the comparison, and the result
+  says nothing about the method. Add `-equivalenceNormalizeIdioms true` and
+  `-equivalenceStorageBySlot true`, or give the solver more time with
+  {ref}`--smt_timeout`.
+
+Keep the options that change what Concord assumes or compares in the confs of
+the methods that need them only. These options are `-ignoreRevertData` and
+`-assumeWordAlignedBuffers`.
 
 (equivcheck-solc-vs-solar-differences)=
 ### Expected differences between the builds
