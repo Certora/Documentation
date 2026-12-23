@@ -189,9 +189,10 @@ Concord also has its own settings. Pass them with {ref}`--prover_args`:
 : Tracks all long memory copies precisely. This can fix a false difference,
   but it makes the formulas larger and the run slower.
 
-`-assumeCalldataBound true`
-: Assumes that the calldata size is below 2^255. See
-  {ref}`equivcheck-solc-vs-solar`.
+`-assumeCalldataBound <bits>`
+: Assumes that the calldata size is below 2^`bits`. For example,
+  `-assumeCalldataBound 255` assumes a size below 2^255. The default is 256,
+  which is no assumption. See {ref}`equivcheck-solc-vs-solar`.
 
 `-ignoreRevertData true`
 : Does not compare the data of reverts. A revert still has to match a revert.
@@ -288,7 +289,7 @@ of the contract. Turn on the options that the comparison needs:
     ],
     "check_method": "increment(uint256)",
     "prover_args": [
-        "-assumeCalldataBound true",
+        "-assumeCalldataBound 255",
         "-ignoreRevertData true"
     ]
 }
@@ -296,13 +297,20 @@ of the contract. Turn on the options that the comparison needs:
 
 ### Options for `solc` and solar
 
-`-assumeCalldataBound true`
-: `solc` checks the size of the arguments with a signed comparison, and solar
-  with an unsigned comparison. For calldata of 2^255 + 4 bytes or more, the two
-  checks give different results. Without this option, Concord reports
-  this difference for almost every method that takes arguments. A real call
-  cannot carry that much calldata, so the option removes only inputs that cannot
-  occur. If the option is on, Concord prints a warning.
+`-assumeCalldataBound 255`
+: The value is a number of bits: Concord assumes that the calldata size is
+  below 2^255. `solc` checks the size of the arguments with a signed
+  comparison, and solar with an unsigned comparison. For calldata of
+  2^255 + 4 bytes or more, the two checks give different results. Without this
+  option, Concord reports this difference for almost every method that takes
+  arguments. A real call cannot carry that much calldata, so the option removes
+  only inputs that cannot occur. If the option is on, Concord prints a warning.
+
+  A method that takes an argument of a dynamic type, such as `bytes` or an
+  array, can need a smaller value. `solc` rejects an offset or a length above
+  2^64 - 1 in the calldata. Solar rejects only an offset or a length that goes
+  past the end of the calldata. The two agree when the calldata is shorter than
+  2^64 bytes, so use `-assumeCalldataBound 64` for such a method.
 
 `-ignoreRevertData true`
 : `solc` can send several `require` failures with messages of different lengths
@@ -375,7 +383,7 @@ To compare the sources:
     "solc_evm_version": "cancun",
     "check_method": "increment(uint256)",
     "prover_args": [
-        "-assumeCalldataBound true",
+        "-assumeCalldataBound 255",
         "-ignoreRevertData true",
         "-returnAddressAboveInternalArgs true",
         "-detectInternalFunctionsByFrame true"
